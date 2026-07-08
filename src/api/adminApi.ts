@@ -26,6 +26,8 @@ export const adminApi = {
     client.delete<ApiResponse>(`/admin/cafes/${cafe}/owners/${owner}`),
   getAdminCafes: (status?: string) => client.get<ApiResponse<Cafe[]>>('/admin/cafes', { params: status ? { status } : undefined }),
   getCafes: (status?: string) => client.get<ApiResponse<Cafe[]>>('/admin/cafes', { params: status ? { status } : undefined }),
+  createCafe: (data: { name: string; location?: string | null; status?: Cafe['status'] }) =>
+    client.post<ApiResponse<Cafe>>('/admin/cafes', data),
 
   getDuties: (params?: Record<string, string>) =>
     client.get<PaginatedResponse<Duty>>('/admin/duties', { params }),
