@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { adminApi } from '../../api/adminApi';
 import { StatCard } from '../../components/ui/Card';
 import { LoadingState } from '../../components/ui/LoadingState';
-import { formatMoney } from '../../utils/formatMoney';
+import { formatSyp } from '../../utils/formatMoney';
 
 export function AdminDashboardPage() {
   const { data, isLoading } = useQuery({
@@ -15,7 +15,7 @@ export function AdminDashboardPage() {
   if (!data) return null;
 
   const cards = [
-    { title: "Today's Revenue", value: formatMoney(data.today_revenue), icon: <CurrencyIcon />, accentColor: 'bg-yellow-50' },
+    { title: "Today's Revenue", value: formatSyp(data.today_revenue), icon: <CurrencyIcon />, accentColor: 'bg-yellow-50' },
     { title: 'Active Tables', value: data.active_tables, icon: <TableIcon />, accentColor: 'bg-blue-50' },
     { title: 'Total Players Today', value: data.total_players_today, icon: <UsersIcon />, accentColor: 'bg-green-50' },
     { title: 'Duties Today', value: data.duties_today, icon: <CalIcon />, accentColor: 'bg-yellow-50' },
@@ -63,7 +63,7 @@ export function AdminDashboardPage() {
   );
 }
 
-function CurrencyIcon() { return <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>; }
+function CurrencyIcon() { return <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3" strokeWidth="2"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 6v6c0 1.66 3.13 3 7 3s7-1.34 7-3V6M5 12v6c0 1.66 3.13 3 7 3s7-1.34 7-3v-6"/></svg>; }
 function TableIcon() { return <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 10h18M3 14h18M10 3v18M14 3v18"/></svg>; }
 function UsersIcon() { return <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>; }
 function CalIcon() { return <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>; }
