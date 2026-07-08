@@ -69,6 +69,7 @@ export interface GamingTable {
   end_time: string | null;
   status: 'active' | 'ended';
   total_charge: number;
+  price_per_person_per_hour?: number | null;
   duration_minutes: number | null;
   cafe_id: number;
   created_by: number;

@@ -1,28 +1,112 @@
-import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { tableApi } from '../../api/tableApi';
+import { boardGameApi } from '../../api/boardGameApi';
 import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
+import { Button } from '../../components/ui/Button';
+import { Input } from '../../components/ui/Input';
 import { LoadingState } from '../../components/ui/LoadingState';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { Modal } from '../../components/ui/Modal';
+import { ToastContainer } from '../../components/ui/Toast';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../hooks/useToast';
+import { extractApiError } from '../../hooks/useApi';
 import { tableStatusBadge } from '../../utils/statusHelpers';
 import { formatDateTime, formatDuration } from '../../utils/formatDate';
+import { formatMoney } from '../../utils/formatMoney';
 import type { GamingTable } from '../../types';
 
+const toDateTimeLocalValue = (date = new Date()) => {
+  const offsetMs = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
+};
+
+const initialForm = () => ({
+  table_number: '',
+  start_time: toDateTimeLocalValue(),
+  players_count: 1,
+  board_game_ids: [] as number[],
+  price_per_person_per_hour: '',
+});
+
 export function GmTablesPage() {
+  const qc = useQueryClient();
+  const { user } = useAuth();
+  const { toasts, toast, removeToast } = useToast();
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [form, setForm] = useState(initialForm);
+  const cafeId = user?.cafes?.[0]?.id;
+
   const { data: tables, isLoading, dataUpdatedAt } = useQuery({
     queryKey: ['active-tables'],
     queryFn: () => tableApi.getActive().then((r) => r.data.data ?? []),
     refetchInterval: 15000,
   });
 
+  const { data: games } = useQuery({
+    queryKey: ['board-games-active'],
+    queryFn: () => boardGameApi.getAll({ status: 'active' }).then((r) => r.data.data ?? []),
+  });
+
+  const createMutation = useMutation({
+    mutationFn: () => tableApi.create({
+      table_number: form.table_number.trim(),
+      start_time: new Date(form.start_time).toISOString(),
+      players_count: form.players_count,
+      board_game_ids: form.board_game_ids,
+      price_per_person_per_hour: Number(form.price_per_person_per_hour),
+      cafe_id: cafeId!,
+    }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['active-tables'] });
+      qc.invalidateQueries({ queryKey: ['gm-dashboard'] });
+      toast('Table created.', 'success');
+      setIsCreateOpen(false);
+      setForm(initialForm());
+    },
+    onError: (err) => toast(extractApiError(err), 'error'),
+  });
+
+  const toggleGame = (id: number) => {
+    setForm((current) => ({
+      ...current,
+      board_game_ids: current.board_game_ids.includes(id)
+        ? current.board_game_ids.filter((gameId) => gameId !== id)
+        : [...current.board_game_ids, id],
+    }));
+  };
+
+  const canCreateTable = Boolean(
+    cafeId &&
+    form.table_number.trim() &&
+    form.start_time &&
+    form.players_count > 0 &&
+    form.board_game_ids.length > 0 &&
+    Number(form.price_per_person_per_hour) >= 0
+  );
+
   if (isLoading) return <LoadingState />;
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-xl font-bold text-bgk-text">Active Tables</h2>
-        <p className="text-sm text-bgk-textMuted">{tables?.length ?? 0} tables currently active</p>
+      <ToastContainer toasts={toasts} onRemove={removeToast} />
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-bgk-text">Active Tables</h2>
+          <p className="text-sm text-bgk-textMuted">{tables?.length ?? 0} tables currently active</p>
+        </div>
+        <Button onClick={() => setIsCreateOpen(true)} disabled={!cafeId}>
+          + Create Table
+        </Button>
       </div>
+
+      {!cafeId && (
+        <Card className="border-bgk-red bg-red-50">
+          <p className="text-sm font-medium text-bgk-red">Your account is not assigned to a cafe, so you cannot create a table.</p>
+        </Card>
+      )}
 
       {!tables || tables.length === 0 ? (
         <EmptyState title="No active tables" message="No tables are currently in session." />
@@ -55,15 +139,91 @@ export function GmTablesPage() {
                   <div className="flex justify-between">
                     <span className="text-bgk-textMuted">Games</span>
                     <span className="text-bgk-text text-right max-w-[160px] truncate">
-                      {t.board_games?.map((g) => g.name).join(', ') ?? '—'}
+                      {t.board_games?.map((g) => g.name).join(', ') ?? '-'}
                     </span>
                   </div>
+                  {t.price_per_person_per_hour !== undefined && t.price_per_person_per_hour !== null && (
+                    <div className="flex justify-between">
+                      <span className="text-bgk-textMuted">Price / person / hour</span>
+                      <span className="text-bgk-text">{formatMoney(t.price_per_person_per_hour)}</span>
+                    </div>
+                  )}
                 </div>
               </Card>
             );
           })}
         </div>
       )}
+
+      <Modal isOpen={isCreateOpen} onClose={() => setIsCreateOpen(false)} title="Create Table" size="lg">
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              label="Table Number"
+              value={form.table_number}
+              onChange={(e) => setForm({ ...form, table_number: e.target.value })}
+              placeholder="e.g. T1, Table 5"
+              required
+            />
+            <Input
+              label="Start Time"
+              type="datetime-local"
+              value={form.start_time}
+              onChange={(e) => setForm({ ...form, start_time: e.target.value })}
+              required
+            />
+            <Input
+              label="Number of People"
+              type="number"
+              min={1}
+              value={form.players_count}
+              onChange={(e) => setForm({ ...form, players_count: Number(e.target.value) || 1 })}
+              required
+            />
+            <Input
+              label="Price Per Person Per Hour"
+              type="number"
+              min={0}
+              step="0.01"
+              value={form.price_per_person_per_hour}
+              onChange={(e) => setForm({ ...form, price_per_person_per_hour: e.target.value })}
+              placeholder="0.00"
+              required
+            />
+          </div>
+
+          <div>
+            <p className="text-sm font-medium text-bgk-text mb-2">Game Playing</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto border border-bgk-border rounded-lg p-2">
+              {(games ?? []).map((game) => (
+                <label key={game.id} className="flex items-center gap-2 text-sm cursor-pointer p-2 hover:bg-bgk-mainBg rounded">
+                  <input
+                    type="checkbox"
+                    checked={form.board_game_ids.includes(game.id)}
+                    onChange={() => toggleGame(game.id)}
+                    className="rounded"
+                  />
+                  <span className="truncate">{game.name}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3">
+            <Button
+              className="flex-1"
+              onClick={() => createMutation.mutate()}
+              isLoading={createMutation.isPending}
+              disabled={!canCreateTable}
+            >
+              Create Table
+            </Button>
+            <Button variant="ghost" className="flex-1" onClick={() => setIsCreateOpen(false)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
