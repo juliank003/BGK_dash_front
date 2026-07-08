@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { tableApi } from '../../api/tableApi';
 import { boardGameApi } from '../../api/boardGameApi';
+import { dutyApi } from '../../api/dutyApi';
 import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -37,7 +38,6 @@ export function GmTablesPage() {
   const { toasts, toast, removeToast } = useToast();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [form, setForm] = useState(initialForm);
-  const cafeId = user?.cafes?.[0]?.id;
 
   const { data: tables, isLoading, dataUpdatedAt } = useQuery({
     queryKey: ['active-tables'],
@@ -45,10 +45,17 @@ export function GmTablesPage() {
     refetchInterval: 15000,
   });
 
+  const { data: todayDuty, isLoading: isDutyLoading } = useQuery({
+    queryKey: ['today-duty'],
+    queryFn: () => dutyApi.getTodayDuty().then((r) => r.data.data),
+  });
+
   const { data: games } = useQuery({
     queryKey: ['board-games-active'],
     queryFn: () => boardGameApi.getAll({ status: 'active' }).then((r) => r.data.data ?? []),
   });
+
+  const cafeId = user?.cafes?.[0]?.id ?? todayDuty?.cafe_id;
 
   const createMutation = useMutation({
     mutationFn: () => tableApi.create({
@@ -87,7 +94,7 @@ export function GmTablesPage() {
     Number(form.price_per_person_per_hour) >= 0
   );
 
-  if (isLoading) return <LoadingState />;
+  if (isLoading || isDutyLoading) return <LoadingState />;
 
   return (
     <div className="space-y-4">
