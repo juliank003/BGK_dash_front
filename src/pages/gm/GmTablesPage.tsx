@@ -37,9 +37,17 @@ export function GmTablesPage() {
   const { user } = useAuth();
   const { toasts, toast, removeToast } = useToast();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isEditOpen, setIsEditOpen] = useState(false);
   const [isEndOpen, setIsEndOpen] = useState(false);
+  const [editingTable, setEditingTable] = useState<GamingTable | null>(null);
   const [endingTable, setEndingTable] = useState<GamingTable | null>(null);
   const [form, setForm] = useState(initialForm);
+  const [editForm, setEditForm] = useState({
+    table_number: '',
+    players_count: 1,
+    board_game_ids: [] as number[],
+    price_per_person_per_hour: '',
+  });
   const [charge, setCharge] = useState('');
 
   const { data: tables, isLoading, dataUpdatedAt } = useQuery({
@@ -92,8 +100,46 @@ export function GmTablesPage() {
     onError: (err) => toast(extractApiError(err), 'error'),
   });
 
+  const editMutation = useMutation({
+    mutationFn: () => tableApi.update(editingTable!.id, {
+      table_number: editForm.table_number.trim(),
+      players_count: editForm.players_count,
+      board_game_ids: editForm.board_game_ids,
+      price_per_person_per_hour: editForm.price_per_person_per_hour === ''
+        ? undefined
+        : Number(editForm.price_per_person_per_hour),
+    }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['active-tables'] });
+      qc.invalidateQueries({ queryKey: ['gm-dashboard'] });
+      toast('Table updated.', 'success');
+      setIsEditOpen(false);
+      setEditingTable(null);
+    },
+    onError: (err) => toast(extractApiError(err), 'error'),
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: (id: number) => tableApi.cancel(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['active-tables'] });
+      qc.invalidateQueries({ queryKey: ['gm-dashboard'] });
+      toast('Table cancelled.', 'success');
+    },
+    onError: (err) => toast(extractApiError(err), 'error'),
+  });
+
   const toggleGame = (id: number) => {
     setForm((current) => ({
+      ...current,
+      board_game_ids: current.board_game_ids.includes(id)
+        ? current.board_game_ids.filter((gameId) => gameId !== id)
+        : [...current.board_game_ids, id],
+    }));
+  };
+
+  const toggleEditGame = (id: number) => {
+    setEditForm((current) => ({
       ...current,
       board_game_ids: current.board_game_ids.includes(id)
         ? current.board_game_ids.filter((gameId) => gameId !== id)
@@ -120,6 +166,26 @@ export function GmTablesPage() {
     setCharge(calculatedCharge);
     setIsEndOpen(true);
   };
+
+  const openEditModal = (table: GamingTable) => {
+    setEditingTable(table);
+    setEditForm({
+      table_number: table.table_number,
+      players_count: table.players_count,
+      board_game_ids: table.board_games?.map((game) => game.id) ?? [],
+      price_per_person_per_hour: table.price_per_person_per_hour === undefined || table.price_per_person_per_hour === null
+        ? ''
+        : String(table.price_per_person_per_hour),
+    });
+    setIsEditOpen(true);
+  };
+
+  const canEditTable = Boolean(
+    editForm.table_number.trim() &&
+    editForm.players_count > 0 &&
+    editForm.board_game_ids.length > 0 &&
+    (editForm.price_per_person_per_hour === '' || Number(editForm.price_per_person_per_hour) >= 0)
+  );
 
   if (isLoading || isDutyLoading) return <LoadingState />;
 
@@ -183,9 +249,24 @@ export function GmTablesPage() {
                     </div>
                   )}
                 </div>
-                <Button variant="danger" className="w-full mt-4" onClick={() => openEndModal(t)}>
-                  End Table
-                </Button>
+                <div className="grid grid-cols-3 gap-2 mt-4">
+                  <Button variant="ghost" size="sm" onClick={() => openEditModal(t)}>
+                    Edit
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    isLoading={cancelMutation.isPending}
+                    onClick={() => {
+                      if (confirm(`Cancel table ${t.table_number}?`)) cancelMutation.mutate(t.id);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                  <Button variant="danger" size="sm" onClick={() => openEndModal(t)}>
+                    End
+                  </Button>
+                </div>
               </Card>
             );
           })}
@@ -260,6 +341,69 @@ export function GmTablesPage() {
             </Button>
           </div>
         </div>
+      </Modal>
+
+      <Modal isOpen={isEditOpen} onClose={() => { setIsEditOpen(false); setEditingTable(null); }} title="Edit Table" size="lg">
+        {editingTable && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Table Number"
+                value={editForm.table_number}
+                onChange={(e) => setEditForm({ ...editForm, table_number: e.target.value })}
+                required
+              />
+              <Input
+                label="Number of People"
+                type="number"
+                min={1}
+                value={editForm.players_count}
+                onChange={(e) => setEditForm({ ...editForm, players_count: Number(e.target.value) || 1 })}
+                required
+              />
+              <Input
+                label="Price Per Person Per Hour"
+                type="number"
+                min={0}
+                step="0.01"
+                value={editForm.price_per_person_per_hour}
+                onChange={(e) => setEditForm({ ...editForm, price_per_person_per_hour: e.target.value })}
+                placeholder="0.00"
+              />
+            </div>
+
+            <div>
+              <p className="text-sm font-medium text-bgk-text mb-2">Games Played</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto border border-bgk-border rounded-lg p-2">
+                {(games ?? []).map((game) => (
+                  <label key={game.id} className="flex items-center gap-2 text-sm cursor-pointer p-2 hover:bg-bgk-mainBg rounded">
+                    <input
+                      type="checkbox"
+                      checked={editForm.board_game_ids.includes(game.id)}
+                      onChange={() => toggleEditGame(game.id)}
+                      className="rounded"
+                    />
+                    <span className="truncate">{game.name}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-3">
+              <Button
+                className="flex-1"
+                onClick={() => editMutation.mutate()}
+                isLoading={editMutation.isPending}
+                disabled={!canEditTable}
+              >
+                Save Changes
+              </Button>
+              <Button variant="ghost" className="flex-1" onClick={() => { setIsEditOpen(false); setEditingTable(null); }}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       <Modal isOpen={isEndOpen} onClose={() => { setIsEndOpen(false); setEndingTable(null); setCharge(''); }} title="End Table Session">

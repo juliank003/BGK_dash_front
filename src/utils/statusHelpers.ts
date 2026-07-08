@@ -1,5 +1,5 @@
 type DutyStatus = 'scheduled' | 'started' | 'completed' | 'missed' | 'cancelled';
-type TableStatus = 'active' | 'ended';
+type TableStatus = 'active' | 'ended' | 'cancelled';
 type EventStatus = 'draft' | 'scheduled' | 'ongoing' | 'completed' | 'cancelled';
 
 export function dutyStatusBadge(status: DutyStatus): { bg: string; text: string; label: string } {
@@ -17,6 +17,7 @@ export function tableStatusBadge(status: TableStatus): { bg: string; text: strin
   const map: Record<TableStatus, { bg: string; text: string; label: string }> = {
     active: { bg: 'bg-green-100', text: 'text-green-800', label: 'Active' },
     ended:  { bg: 'bg-gray-100',  text: 'text-gray-700',  label: 'Ended' },
+    cancelled: { bg: 'bg-red-100', text: 'text-red-700', label: 'Cancelled' },
   };
   return map[status] ?? { bg: 'bg-gray-100', text: 'text-gray-700', label: status };
 }
