@@ -37,7 +37,10 @@ export function GmTablesPage() {
   const { user } = useAuth();
   const { toasts, toast, removeToast } = useToast();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isEndOpen, setIsEndOpen] = useState(false);
+  const [endingTable, setEndingTable] = useState<GamingTable | null>(null);
   const [form, setForm] = useState(initialForm);
+  const [charge, setCharge] = useState('');
 
   const { data: tables, isLoading, dataUpdatedAt } = useQuery({
     queryKey: ['active-tables'],
@@ -76,6 +79,19 @@ export function GmTablesPage() {
     onError: (err) => toast(extractApiError(err), 'error'),
   });
 
+  const endMutation = useMutation({
+    mutationFn: ({ id, charge }: { id: number; charge: number }) => tableApi.end(id, charge),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['active-tables'] });
+      qc.invalidateQueries({ queryKey: ['gm-dashboard'] });
+      toast('Table ended and revenue recorded.', 'success');
+      setIsEndOpen(false);
+      setEndingTable(null);
+      setCharge('');
+    },
+    onError: (err) => toast(extractApiError(err), 'error'),
+  });
+
   const toggleGame = (id: number) => {
     setForm((current) => ({
       ...current,
@@ -93,6 +109,17 @@ export function GmTablesPage() {
     form.board_game_ids.length > 0 &&
     Number(form.price_per_person_per_hour) >= 0
   );
+
+  const openEndModal = (table: GamingTable) => {
+    const elapsedMinutes = Math.max(0, Math.round((dataUpdatedAt - new Date(table.start_time).getTime()) / 60000));
+    const calculatedCharge = table.price_per_person_per_hour === undefined || table.price_per_person_per_hour === null
+      ? ''
+      : ((elapsedMinutes / 60) * table.players_count * Number(table.price_per_person_per_hour)).toFixed(2);
+
+    setEndingTable(table);
+    setCharge(calculatedCharge);
+    setIsEndOpen(true);
+  };
 
   if (isLoading || isDutyLoading) return <LoadingState />;
 
@@ -156,6 +183,9 @@ export function GmTablesPage() {
                     </div>
                   )}
                 </div>
+                <Button variant="danger" className="w-full mt-4" onClick={() => openEndModal(t)}>
+                  End Table
+                </Button>
               </Card>
             );
           })}
@@ -230,6 +260,45 @@ export function GmTablesPage() {
             </Button>
           </div>
         </div>
+      </Modal>
+
+      <Modal isOpen={isEndOpen} onClose={() => { setIsEndOpen(false); setEndingTable(null); setCharge(''); }} title="End Table Session">
+        {endingTable && (
+          <div className="space-y-4">
+            <Card className="bg-bgk-mainBg">
+              <p className="text-sm"><strong>Table:</strong> {endingTable.table_number}</p>
+              <p className="text-sm"><strong>Players:</strong> {endingTable.players_count}</p>
+              <p className="text-sm"><strong>Started:</strong> {formatDateTime(endingTable.start_time)}</p>
+              <p className="text-sm"><strong>Games:</strong> {endingTable.board_games?.map((g) => g.name).join(', ') ?? '-'}</p>
+              {endingTable.price_per_person_per_hour !== undefined && endingTable.price_per_person_per_hour !== null && (
+                <p className="text-sm"><strong>Price / person / hour:</strong> {formatMoney(endingTable.price_per_person_per_hour)}</p>
+              )}
+            </Card>
+            <Input
+              label="Total Charge (USD)"
+              type="number"
+              min={0}
+              step="0.01"
+              value={charge}
+              onChange={(e) => setCharge(e.target.value)}
+              placeholder="0.00"
+              required
+            />
+            <div className="flex flex-col sm:flex-row gap-3">
+              <Button
+                variant="danger"
+                className="flex-1"
+                isLoading={endMutation.isPending}
+                onClick={() => endMutation.mutate({ id: endingTable.id, charge: Number(charge) || 0 })}
+              >
+                End & Record Revenue
+              </Button>
+              <Button variant="ghost" className="flex-1" onClick={() => { setIsEndOpen(false); setEndingTable(null); setCharge(''); }}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );
