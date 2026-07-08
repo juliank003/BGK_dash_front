@@ -16,8 +16,10 @@ import { useToast } from '../../hooks/useToast';
 import { extractApiError } from '../../hooks/useApi';
 import { tableStatusBadge } from '../../utils/statusHelpers';
 import { formatDateTime, formatDuration } from '../../utils/formatDate';
-import { formatMoney } from '../../utils/formatMoney';
+import { formatSyp } from '../../utils/formatMoney';
 import type { GamingTable } from '../../types';
+
+const TABLE_RATE_PER_PERSON_PER_HOUR = 6000;
 
 const toDateTimeLocalValue = (date = new Date()) => {
   const offsetMs = date.getTimezoneOffset() * 60000;
@@ -29,7 +31,6 @@ const initialForm = () => ({
   start_time: toDateTimeLocalValue(),
   players_count: 1,
   board_game_ids: [] as number[],
-  price_per_person_per_hour: '',
 });
 
 export function GmTablesPage() {
@@ -41,12 +42,12 @@ export function GmTablesPage() {
   const [isEndOpen, setIsEndOpen] = useState(false);
   const [editingTable, setEditingTable] = useState<GamingTable | null>(null);
   const [endingTable, setEndingTable] = useState<GamingTable | null>(null);
+  const [cancelledTableIds, setCancelledTableIds] = useState<number[]>([]);
   const [form, setForm] = useState(initialForm);
   const [editForm, setEditForm] = useState({
     table_number: '',
     players_count: 1,
     board_game_ids: [] as number[],
-    price_per_person_per_hour: '',
   });
   const [charge, setCharge] = useState('');
 
@@ -74,7 +75,7 @@ export function GmTablesPage() {
       start_time: new Date(form.start_time).toISOString(),
       players_count: form.players_count,
       board_game_ids: form.board_game_ids,
-      price_per_person_per_hour: Number(form.price_per_person_per_hour),
+      price_per_person_per_hour: TABLE_RATE_PER_PERSON_PER_HOUR,
       cafe_id: cafeId!,
     }),
     onSuccess: () => {
@@ -105,9 +106,6 @@ export function GmTablesPage() {
       table_number: editForm.table_number.trim(),
       players_count: editForm.players_count,
       board_game_ids: editForm.board_game_ids,
-      price_per_person_per_hour: editForm.price_per_person_per_hour === ''
-        ? undefined
-        : Number(editForm.price_per_person_per_hour),
     }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['active-tables'] });
@@ -115,16 +113,6 @@ export function GmTablesPage() {
       toast('Table updated.', 'success');
       setIsEditOpen(false);
       setEditingTable(null);
-    },
-    onError: (err) => toast(extractApiError(err), 'error'),
-  });
-
-  const cancelMutation = useMutation({
-    mutationFn: (id: number) => tableApi.cancel(id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['active-tables'] });
-      qc.invalidateQueries({ queryKey: ['gm-dashboard'] });
-      toast('Table cancelled.', 'success');
     },
     onError: (err) => toast(extractApiError(err), 'error'),
   });
@@ -152,18 +140,18 @@ export function GmTablesPage() {
     form.table_number.trim() &&
     form.start_time &&
     form.players_count > 0 &&
-    form.board_game_ids.length > 0 &&
-    Number(form.price_per_person_per_hour) >= 0
+    form.board_game_ids.length > 0
   );
+
+  const calculateRevenue = (playersCount: number, elapsedMinutes: number) =>
+    Math.round((Math.max(0, elapsedMinutes) / 60) * playersCount * TABLE_RATE_PER_PERSON_PER_HOUR);
 
   const openEndModal = (table: GamingTable) => {
     const elapsedMinutes = Math.max(0, Math.round((dataUpdatedAt - new Date(table.start_time).getTime()) / 60000));
-    const calculatedCharge = table.price_per_person_per_hour === undefined || table.price_per_person_per_hour === null
-      ? ''
-      : ((elapsedMinutes / 60) * table.players_count * Number(table.price_per_person_per_hour)).toFixed(2);
+    const calculatedCharge = calculateRevenue(table.players_count, elapsedMinutes);
 
     setEndingTable(table);
-    setCharge(calculatedCharge);
+    setCharge(String(calculatedCharge));
     setIsEndOpen(true);
   };
 
@@ -173,9 +161,6 @@ export function GmTablesPage() {
       table_number: table.table_number,
       players_count: table.players_count,
       board_game_ids: table.board_games?.map((game) => game.id) ?? [],
-      price_per_person_per_hour: table.price_per_person_per_hour === undefined || table.price_per_person_per_hour === null
-        ? ''
-        : String(table.price_per_person_per_hour),
     });
     setIsEditOpen(true);
   };
@@ -183,11 +168,12 @@ export function GmTablesPage() {
   const canEditTable = Boolean(
     editForm.table_number.trim() &&
     editForm.players_count > 0 &&
-    editForm.board_game_ids.length > 0 &&
-    (editForm.price_per_person_per_hour === '' || Number(editForm.price_per_person_per_hour) >= 0)
+    editForm.board_game_ids.length > 0
   );
 
   if (isLoading || isDutyLoading) return <LoadingState />;
+
+  const visibleTables = (tables ?? []).filter((table) => !cancelledTableIds.includes(table.id));
 
   return (
     <div className="space-y-4">
@@ -195,7 +181,7 @@ export function GmTablesPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-bgk-text">Active Tables</h2>
-          <p className="text-sm text-bgk-textMuted">{tables?.length ?? 0} tables currently active</p>
+          <p className="text-sm text-bgk-textMuted">{visibleTables.length} tables currently active</p>
         </div>
         <Button onClick={() => setIsCreateOpen(true)} disabled={!cafeId}>
           + Create Table
@@ -208,12 +194,13 @@ export function GmTablesPage() {
         </Card>
       )}
 
-      {!tables || tables.length === 0 ? (
+      {visibleTables.length === 0 ? (
         <EmptyState title="No active tables" message="No tables are currently in session." />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {tables.map((t: GamingTable) => {
+          {visibleTables.map((t: GamingTable) => {
             const elapsed = Math.round((dataUpdatedAt - new Date(t.start_time).getTime()) / 60000);
+            const revenue = calculateRevenue(t.players_count, elapsed);
             const s = tableStatusBadge(t.status);
 
             return (
@@ -242,12 +229,14 @@ export function GmTablesPage() {
                       {t.board_games?.map((g) => g.name).join(', ') ?? '-'}
                     </span>
                   </div>
-                  {t.price_per_person_per_hour !== undefined && t.price_per_person_per_hour !== null && (
-                    <div className="flex justify-between">
-                      <span className="text-bgk-textMuted">Price / person / hour</span>
-                      <span className="text-bgk-text">{formatMoney(t.price_per_person_per_hour)}</span>
-                    </div>
-                  )}
+                  <div className="flex justify-between">
+                    <span className="text-bgk-textMuted">Rate</span>
+                    <span className="text-bgk-text">{formatSyp(TABLE_RATE_PER_PERSON_PER_HOUR)} / person / hour</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-bgk-textMuted">Revenue</span>
+                    <span className="text-bgk-gold font-semibold">{formatSyp(revenue)}</span>
+                  </div>
                 </div>
                 <div className="grid grid-cols-3 gap-2 mt-4">
                   <Button variant="ghost" size="sm" onClick={() => openEditModal(t)}>
@@ -256,9 +245,11 @@ export function GmTablesPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    isLoading={cancelMutation.isPending}
                     onClick={() => {
-                      if (confirm(`Cancel table ${t.table_number}?`)) cancelMutation.mutate(t.id);
+                      if (confirm(`Cancel table ${t.table_number}? This only removes it from this dashboard and does not record revenue.`)) {
+                        setCancelledTableIds((ids) => [...ids, t.id]);
+                        toast('Table cancelled from this dashboard. No revenue was recorded.', 'success');
+                      }
                     }}
                   >
                     Cancel
@@ -298,16 +289,10 @@ export function GmTablesPage() {
               onChange={(e) => setForm({ ...form, players_count: Number(e.target.value) || 1 })}
               required
             />
-            <Input
-              label="Price Per Person Per Hour"
-              type="number"
-              min={0}
-              step="0.01"
-              value={form.price_per_person_per_hour}
-              onChange={(e) => setForm({ ...form, price_per_person_per_hour: e.target.value })}
-              placeholder="0.00"
-              required
-            />
+            <div className="rounded-lg border border-bgk-border bg-bgk-mainBg p-3">
+              <p className="text-sm font-medium text-bgk-text">Rate</p>
+              <p className="text-sm text-bgk-textMuted">{formatSyp(TABLE_RATE_PER_PERSON_PER_HOUR)} per person per hour</p>
+            </div>
           </div>
 
           <div>
@@ -361,15 +346,10 @@ export function GmTablesPage() {
                 onChange={(e) => setEditForm({ ...editForm, players_count: Number(e.target.value) || 1 })}
                 required
               />
-              <Input
-                label="Price Per Person Per Hour"
-                type="number"
-                min={0}
-                step="0.01"
-                value={editForm.price_per_person_per_hour}
-                onChange={(e) => setEditForm({ ...editForm, price_per_person_per_hour: e.target.value })}
-                placeholder="0.00"
-              />
+              <div className="rounded-lg border border-bgk-border bg-bgk-mainBg p-3">
+                <p className="text-sm font-medium text-bgk-text">Rate</p>
+                <p className="text-sm text-bgk-textMuted">{formatSyp(TABLE_RATE_PER_PERSON_PER_HOUR)} per person per hour</p>
+              </div>
             </div>
 
             <div>
@@ -414,12 +394,10 @@ export function GmTablesPage() {
               <p className="text-sm"><strong>Players:</strong> {endingTable.players_count}</p>
               <p className="text-sm"><strong>Started:</strong> {formatDateTime(endingTable.start_time)}</p>
               <p className="text-sm"><strong>Games:</strong> {endingTable.board_games?.map((g) => g.name).join(', ') ?? '-'}</p>
-              {endingTable.price_per_person_per_hour !== undefined && endingTable.price_per_person_per_hour !== null && (
-                <p className="text-sm"><strong>Price / person / hour:</strong> {formatMoney(endingTable.price_per_person_per_hour)}</p>
-              )}
+              <p className="text-sm"><strong>Rate:</strong> {formatSyp(TABLE_RATE_PER_PERSON_PER_HOUR)} per person per hour</p>
             </Card>
             <Input
-              label="Total Charge (USD)"
+              label="Total Charge (SYP)"
               type="number"
               min={0}
               step="0.01"

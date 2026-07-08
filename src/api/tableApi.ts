@@ -28,6 +28,4 @@ export const tableApi = {
     client.put<ApiResponse<GamingTable>>(`/tables/${id}`, data),
   end: (id: number, total_charge: number) =>
     client.post<ApiResponse<GamingTable>>(`/tables/${id}/end`, { total_charge }),
-  cancel: (id: number) =>
-    client.patch<ApiResponse<GamingTable>>(`/tables/${id}/cancel`),
 };
