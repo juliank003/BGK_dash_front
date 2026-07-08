@@ -1,0 +1,15 @@
+import client from './client';
+import type { ApiResponse, GamingTable, PaginatedResponse } from '../types';
+
+export const tableApi = {
+  getAll: (params?: Record<string, string>) =>
+    client.get<PaginatedResponse<GamingTable>>('/tables', { params }),
+  getActive: () => client.get<ApiResponse<GamingTable[]>>('/tables/active'),
+  getById: (id: number) => client.get<ApiResponse<GamingTable>>(`/tables/${id}`),
+  create: (data: { table_number: string; players_count: number; board_game_ids: number[]; cafe_id: number }) =>
+    client.post<ApiResponse<GamingTable>>('/tables', data),
+  update: (id: number, data: Partial<{ table_number: string; players_count: number; board_game_ids: number[] }>) =>
+    client.put<ApiResponse<GamingTable>>(`/tables/${id}`, data),
+  end: (id: number, total_charge: number) =>
+    client.post<ApiResponse<GamingTable>>(`/tables/${id}/end`, { total_charge }),
+};
